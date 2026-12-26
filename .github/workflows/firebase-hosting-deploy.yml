@@ -1,6 +1,3 @@
-cd "C:\Users\ODEDAH\Desktop\אישי\fitness-coach-app"
-New-Item -ItemType Directory -Force -Path ".github\workflows" | Out-Null
-@'
 name: Deploy to Firebase Hosting
 
 on:
@@ -34,5 +31,3 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_FITNESS_COACH_APP_3EBF2 }}
           channelId: live
           projectId: fitness-coach-app-3ebf2
-'@ | Out-File -FilePath ".github\workflows\firebase-hosting-deploy.yml" -Encoding utf8NoBOM
-Get-ChildItem ".github\workflows"
