@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Session, WorkoutBlock } from '../types/workout';
+import type { Session, WorkoutBlock } from '../../types/workout';
 import {
   formatDurationMMSS,
   getBlockDurationSec,
   getSessionTotalDurationSec,
-} from '../utils/durationCalculator';
+} from '../../utils/durationCalculator';
 
 const CATEGORY_LABELS: Record<WorkoutBlock['category'], string> = {
   warmup: 'חימום',
@@ -15,9 +15,29 @@ const CATEGORY_LABELS: Record<WorkoutBlock['category'], string> = {
 };
 
 type Phase =
-  | { kind: 'work'; blockIndex: number; setIndex: number; round: number; exerciseIndex: number; durationSec: number; label: string }
-  | { kind: 'rest'; blockIndex: number; setIndex: number; round: number; durationSec: number; label: string }
-  | { kind: 'break'; blockIndex: number; durationSec: number; label: string };
+  | {
+      kind: 'work';
+      blockIndex: number;
+      setIndex: number;
+      round: number;
+      exerciseIndex: number;
+      durationSec: number;
+      label: string;
+    }
+  | {
+      kind: 'rest';
+      blockIndex: number;
+      setIndex: number;
+      round: number;
+      durationSec: number;
+      label: string;
+    }
+  | {
+      kind: 'break';
+      blockIndex: number;
+      durationSec: number;
+      label: string;
+    };
 
 type CoachRemoteViewProps = {
   session: Session;
@@ -73,7 +93,8 @@ function buildPhases(session: Session): Phase[] {
 
     const breakSec = entry.breakAfterSec || 0;
     if (breakSec > 0 && blockIndex < session.blocks.length - 1) {
-      const nextCat = CATEGORY_LABELS[session.blocks[blockIndex + 1].block.category] || 'הבלוק הבא';
+      const nextCat =
+        CATEGORY_LABELS[session.blocks[blockIndex + 1].block.category] || 'הבלוק הבא';
       phases.push({
         kind: 'break',
         blockIndex,
@@ -121,8 +142,11 @@ export function CoachRemoteView({
     utter.lang = 'he-IL';
     const voices = window.speechSynthesis.getVoices();
     const heFemale =
-      voices.find((v) => v.lang.toLowerCase().startsWith('he') && /female|woman|Carmit|אישה/i.test(v.name)) ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('he'));
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith('he') &&
+          /female|woman|carmit|אישה/i.test(v.name)
+      ) || voices.find((v) => v.lang.toLowerCase().startsWith('he'));
     if (heFemale) utter.voice = heFemale;
     utter.rate = 1.05;
     window.speechSynthesis.speak(utter);
@@ -188,8 +212,12 @@ export function CoachRemoteView({
     }
   };
 
-  const currentBlockEntry = currentPhase ? session.blocks[currentPhase.blockIndex] : session.blocks[0];
-  const nextBlockEntry = currentPhase ? session.blocks[currentPhase.blockIndex + 1] : session.blocks[1];
+  const currentBlockEntry = currentPhase
+    ? session.blocks[currentPhase.blockIndex]
+    : session.blocks[0];
+  const nextBlockEntry = currentPhase
+    ? session.blocks[currentPhase.blockIndex + 1]
+    : session.blocks[1];
   const activeSet =
     currentPhase && currentPhase.kind !== 'break'
       ? currentBlockEntry?.block.sets[currentPhase.setIndex]
@@ -197,17 +225,21 @@ export function CoachRemoteView({
 
   const progressPct = useMemo(() => {
     if (!currentPhase || currentPhase.durationSec <= 0) return 0;
-    return Math.max(0, Math.min(100, ((currentPhase.durationSec - remainingSec) / currentPhase.durationSec) * 100));
+    return Math.max(
+      0,
+      Math.min(
+        100,
+        ((currentPhase.durationSec - remainingSec) / currentPhase.durationSec) * 100
+      )
+    );
   }, [currentPhase, remainingSec]);
 
   const timerColor =
     remainingSec <= 3 && started && !paused
       ? '#dc2626'
-      : currentPhase?.kind === 'break'
-        ? '#0f172a'
-        : currentPhase?.kind === 'rest'
-          ? '#d97706'
-          : '#0f172a';
+      : currentPhase?.kind === 'rest'
+        ? '#d97706'
+        : '#0f172a';
 
   return (
     <div
@@ -223,8 +255,14 @@ export function CoachRemoteView({
         boxSizing: 'border-box',
       }}
     >
-      {/* כותרת וסטטוס טאבלט */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+        }}
+      >
         <button
           type="button"
           disabled={locked}
@@ -254,7 +292,9 @@ export function CoachRemoteView({
             fontWeight: 700,
           }}
         >
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
+          <span
+            style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }}
+          />
           מחובר לטאבלט • LIVE SYNC ACTIVE
         </div>
       </div>
@@ -268,8 +308,13 @@ export function CoachRemoteView({
         </div>
       </div>
 
-      {/* פס התקדמות בלוקים */}
-      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.max(1, session.blocks.length)}, 1fr)`, gap: 6 }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${Math.max(1, session.blocks.length)}, 1fr)`,
+          gap: 6,
+        }}
+      >
         {session.blocks.map((b, idx) => {
           const active = currentPhase?.blockIndex === idx;
           const done = (currentPhase?.blockIndex ?? 0) > idx;
@@ -286,7 +331,6 @@ export function CoachRemoteView({
         })}
       </div>
 
-      {/* כרטיס טיימר ראשי */}
       <div
         style={{
           background: '#fff',
@@ -333,12 +377,21 @@ export function CoachRemoteView({
           {formatDurationMMSS(remainingSec)}
         </div>
 
-        <div style={{ width: '100%', height: 8, borderRadius: 999, background: '#e2e8f0', overflow: 'hidden' }}>
+        <div
+          style={{
+            width: '100%',
+            height: 8,
+            borderRadius: 999,
+            background: '#e2e8f0',
+            overflow: 'hidden',
+          }}
+        >
           <div
             style={{
               width: `${progressPct}%`,
               height: '100%',
-              background: remainingSec <= 3 && started && !paused ? '#dc2626' : '#0284c7',
+              background:
+                remainingSec <= 3 && started && !paused ? '#dc2626' : '#0284c7',
               transition: 'width 0.35s linear',
             }}
           />
@@ -349,22 +402,35 @@ export function CoachRemoteView({
             type="button"
             disabled={locked}
             onClick={() => adjustSec(15)}
-            style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, cursor: 'pointer' }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 999,
+              border: '1px solid #cbd5e1',
+              background: '#fff',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
           >
-            +15 ש'
+            +15 שנ
           </button>
           <button
             type="button"
             disabled={locked}
             onClick={() => adjustSec(-10)}
-            style={{ padding: '7px 14px', borderRadius: 999, border: '1px solid #cbd5e1', background: '#fff', fontWeight: 700, cursor: 'pointer' }}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 999,
+              border: '1px solid #cbd5e1',
+              background: '#fff',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
           >
-            -10 ש'
+            -10 שנ
           </button>
         </div>
       </div>
 
-      {/* כפתורי שליטה ראשיים */}
       {!started ? (
         <button
           type="button"
@@ -380,7 +446,7 @@ export function CoachRemoteView({
             cursor: 'pointer',
           }}
         >
-          ▶ התחל שיעור
+          התחל שיעור
         </button>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -399,7 +465,7 @@ export function CoachRemoteView({
               cursor: 'pointer',
             }}
           >
-            {paused ? '▶ המשך שיעור' : '❚❚ השהה הפסקה / טיימר'}
+            {paused ? 'המשך שיעור' : 'השהה הפסקה / טיימר'}
           </button>
 
           <button
@@ -417,12 +483,11 @@ export function CoachRemoteView({
               cursor: 'pointer',
             }}
           >
-            ⏭ דלג לשלב הבא • SKIP
+            דלג לשלב הבא • SKIP
           </button>
         </div>
       )}
 
-      {/* הבא בתור */}
       <div
         style={{
           background: '#fff',
@@ -436,9 +501,11 @@ export function CoachRemoteView({
       >
         <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
           {nextBlockEntry
-            ? `הבא בתור: בלוק ${(currentPhase?.blockIndex ?? 0) + 2} — ${CATEGORY_LABELS[nextBlockEntry.block.category]} (${formatDurationMMSS(getBlockDurationSec(nextBlockEntry.block))})`
+            ? `הבא בתור: בלוק ${(currentPhase?.blockIndex ?? 0) + 2} - ${
+                CATEGORY_LABELS[nextBlockEntry.block.category]
+              } (${formatDurationMMSS(getBlockDurationSec(nextBlockEntry.block))})`
             : activeSet
-              ? `סט ${activeSet.rounds} סבבים • ${activeSet.workSec}ש' עבודה / ${activeSet.restBetweenExercisesSec}ש' מנוחה`
+              ? `סט ${activeSet.rounds} סבבים - ${activeSet.workSec}ש עבודה / ${activeSet.restBetweenExercisesSec}ש מנוחה`
               : 'סיום שיעור'}
         </div>
 
@@ -464,8 +531,15 @@ export function CoachRemoteView({
         )}
       </div>
 
-      {/* שורת עזר תחתונה: קול נשי ב-3 שניות + נעילה */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 'auto' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 8,
+          marginTop: 'auto',
+        }}
+      >
         <button
           type="button"
           onClick={() => setMuted((m) => !m)}
@@ -479,7 +553,7 @@ export function CoachRemoteView({
             cursor: 'pointer',
           }}
         >
-          {muted ? '🔇 קול כבוי' : '🔊 ספירה קולית (3-2-1)'}
+          {muted ? 'קול כבוי' : 'ספירה קולית (3-2-1)'}
         </button>
 
         <button
@@ -496,7 +570,7 @@ export function CoachRemoteView({
             cursor: 'pointer',
           }}
         >
-          {locked ? '🔒 מסך נעול' : '🔓 נעילת מסך'}
+          {locked ? 'מסך נעול' : 'נעילת מסך'}
         </button>
       </div>
     </div>
