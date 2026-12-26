@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { loadItems, markDeleted, saveItem } from './firebaseSync';
+import { publishLiveState } from './liveSync';
 import type {
   FitnessLevel,
   GenderAudience,
@@ -21,6 +22,7 @@ import {
 import { SessionWizard } from './components/builder/SessionWizard';
 import { CategoryRatioBar } from './components/builder/CategoryRatioBar';
 import { CoachRemoteView } from './components/builder/CoachRemoteView';
+import { TraineeWorkoutView } from './components/builder/TraineeWorkoutView';
 
 const CATEGORY_LABELS: Record<WorkoutBlock['category'], string> = {
   warmup: 'חימום',
@@ -88,6 +90,10 @@ export function App() {
   const [editingSession, setEditingSession] = useState<SyncedSession | undefined>(undefined);
   const [editingBlock, setEditingBlock] = useState<SyncedBlock | undefined>(undefined);
   const [remoteSession, setRemoteSession] = useState<SyncedSession | null>(null);
+  const [isTraineeView, setIsTraineeView] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('view') === 'trainee';
+  });
   const [preview, setPreview] = useState<PreviewTarget>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 
@@ -236,12 +242,65 @@ export function App() {
     setScreen('builder');
   };
 
+  const openTraineeScreen = () => {
+    setPreview(null);
+    setRemoteSession(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('view', 'trainee');
+      window.history.replaceState({}, '', url.toString());
+    }
+    setIsTraineeView(true);
+  };
+
+  const exitTraineeScreen = () => {
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    setIsTraineeView(false);
+  };
+
+  if (isTraineeView) {
+    return <TraineeWorkoutView onExit={exitTraineeScreen} />;
+  }
+
   if (remoteSession) {
     return (
       <CoachRemoteView
         session={remoteSession}
         exerciseNames={exerciseNameMap}
         onBack={() => setRemoteSession(null)}
+        onSyncState={(payload) => {
+          const currentBlock = remoteSession.blocks[payload.phase?.blockIndex ?? 0];
+          const nextBlock = remoteSession.blocks[(payload.phase?.blockIndex ?? 0) + 1];
+          const currentExId =
+            payload.phase?.kind === 'work'
+              ? currentBlock?.block.sets[payload.phase.setIndex]?.exercises[
+                  payload.phase.exerciseIndex
+                ]?.exerciseId
+              : undefined;
+          const nextExId = nextBlock?.block.sets[0]?.exercises[0]?.exerciseId;
+
+          void publishLiveState({
+            sessionId: payload.sessionId,
+            sessionTitle: remoteSession.groupName || 'אימון חי',
+            started: payload.started,
+            paused: payload.paused,
+            phaseIndex: payload.phaseIndex,
+            phaseDurationSec: payload.phase?.durationSec ?? 0,
+            remainingSec: payload.remainingSec,
+            phaseKind: payload.phase?.kind ?? 'work',
+            phaseLabel: payload.phase?.label ?? '',
+            blockIndex: payload.phase?.blockIndex ?? 0,
+            totalBlocks: remoteSession.blocks.length,
+            currentExerciseName: currentExId
+              ? exerciseNameMap.get(currentExId) || currentExId
+              : payload.phase?.label || '',
+            nextExerciseName: nextExId ? exerciseNameMap.get(nextExId) || nextExId : '',
+            nextRestSec: currentBlock?.breakAfterSec ?? 0,
+            updatedAt: Date.now(),
+          }).catch((err) => console.error('Failed publishing live workout state:', err));
+        }}
       />
     );
   }
@@ -291,7 +350,15 @@ export function App() {
         boxSizing: 'border-box',
       }}
     >
-      <div style={{ maxWidth: 880, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div
+        style={{
+          maxWidth: 880,
+          margin: '0 auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 12,
+        }}
+      >
         <header
           style={{
             position: 'sticky',
@@ -315,7 +382,25 @@ export function App() {
             </div>
           </div>
 
-          <div style={{ position: 'relative' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, position: 'relative' }}>
+            <button
+              type="button"
+              onClick={openTraineeScreen}
+              style={{
+                minHeight: 40,
+                padding: '0 12px',
+                borderRadius: 12,
+                border: '1px solid #cbd5e1',
+                background: '#fff',
+                color: '#0f172a',
+                fontWeight: 700,
+                fontSize: '0.86rem',
+                cursor: 'pointer',
+              }}
+            >
+              מסך טאבלט
+            </button>
+
             <button
               type="button"
               onClick={() => setPlusMenuOpen((o) => !o)}
@@ -460,7 +545,11 @@ export function App() {
           type="search"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={activeTab === 'sessions' ? 'חיפוש שיעור...' : 'חיפוש בלוק (כוח, HIIT, חימום)...'}
+          placeholder={
+            activeTab === 'sessions'
+              ? 'חיפוש שיעור...'
+              : 'חיפוש בלוק (כוח, HIIT, חימום)...'
+          }
           style={{
             width: '100%',
             minHeight: 42,
@@ -516,7 +605,15 @@ export function App() {
         {activeTab === 'sessions' ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredSessions.length === 0 ? (
-              <div style={{ background: '#fff', borderRadius: 14, padding: 20, textAlign: 'center', color: '#64748b' }}>
+              <div
+                style={{
+                  background: '#fff',
+                  borderRadius: 14,
+                  padding: 20,
+                  textAlign: 'center',
+                  color: '#64748b',
+                }}
+              >
                 לא נמצאו שיעורים תואמים.
               </div>
             ) : (
@@ -538,11 +635,21 @@ export function App() {
                       boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                      }}
+                    >
                       <div>
-                        <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>{s.groupName || 'שיעור'}</div>
+                        <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>
+                          {s.groupName || 'שיעור'}
+                        </div>
                         <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
-                          {s.blocks.length} בלוקים • {formatDurationMMSS(getSessionTotalDurationSec(s))}
+                          {s.blocks.length} בלוקים •{' '}
+                          {formatDurationMMSS(getSessionTotalDurationSec(s))}
                         </div>
                       </div>
                       <span
@@ -644,7 +751,15 @@ export function App() {
         ) : (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredBlocks.length === 0 ? (
-              <div style={{ background: '#fff', borderRadius: 14, padding: 20, textAlign: 'center', color: '#64748b' }}>
+              <div
+                style={{
+                  background: '#fff',
+                  borderRadius: 14,
+                  padding: 20,
+                  textAlign: 'center',
+                  color: '#64748b',
+                }}
+              >
                 לא נמצאו בלוקים תואמים.
               </div>
             ) : (
@@ -667,7 +782,9 @@ export function App() {
                     }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: '1rem' }}>{CATEGORY_LABELS[b.category]}</div>
+                      <div style={{ fontWeight: 700, fontSize: '1rem' }}>
+                        {CATEGORY_LABELS[b.category]}
+                      </div>
                       <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
                         {b.sets.length} סטים • {formatDurationMMSS(getBlockDurationSec(b))}
                       </div>
@@ -788,7 +905,15 @@ export function App() {
               gap: 14,
             }}
           >
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
               <h3 style={{ margin: 0, fontSize: '1.1rem' }}>
                 {preview.kind === 'session'
                   ? preview.session.groupName || 'שיעור'
@@ -824,14 +949,30 @@ export function App() {
                       ? openSessionEditor(preview.session)
                       : openBlockEditor(preview.block)
                   }
-                  style={{ minHeight: 38, padding: '6px 14px', borderRadius: 9, border: 'none', background: '#0f172a', color: '#fff', fontWeight: 700, cursor: 'pointer' }}
+                  style={{
+                    minHeight: 38,
+                    padding: '6px 14px',
+                    borderRadius: 9,
+                    border: 'none',
+                    background: '#0f172a',
+                    color: '#fff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
                 >
                   ערוך
                 </button>
                 <button
                   type="button"
                   onClick={() => setPreview(null)}
-                  style={{ minHeight: 38, padding: '6px 12px', borderRadius: 9, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}
+                  style={{
+                    minHeight: 38,
+                    padding: '6px 12px',
+                    borderRadius: 9,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                    cursor: 'pointer',
+                  }}
                 >
                   סגור
                 </button>
@@ -848,23 +989,39 @@ export function App() {
                 <CategoryRatioBar blocks={preview.session.blocks} />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {preview.session.blocks.map((item, idx) => (
-                    <div key={item.itemId} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12 }}>
+                    <div
+                      key={item.itemId}
+                      style={{
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 12,
+                        padding: 12,
+                      }}
+                    >
                       <div style={{ fontWeight: 700 }}>
-                        {idx + 1}. {CATEGORY_LABELS[item.block.category]} • {formatDurationMMSS(getBlockDurationSec(item.block))}
+                        {idx + 1}. {CATEGORY_LABELS[item.block.category]} •{' '}
+                        {formatDurationMMSS(getBlockDurationSec(item.block))}
                       </div>
                       {item.block.sets.map((s, sIdx) => (
-                        <div key={s.id} style={{ fontSize: '0.82rem', color: '#475569', marginTop: 4 }}>
+                        <div
+                          key={s.id}
+                          style={{ fontSize: '0.82rem', color: '#475569', marginTop: 4 }}
+                        >
                           סט {sIdx + 1} ({s.rounds}×{s.workSec}/{s.restBetweenExercisesSec}ש׳):{' '}
                           {s.exercises.length
-                            ? s.exercises.map((e) => exerciseNameMap.get(e.exerciseId) || e.exerciseId).join(', ')
+                            ? s.exercises
+                                .map((e) => exerciseNameMap.get(e.exerciseId) || e.exerciseId)
+                                .join(', ')
                             : 'ללא תרגילים'}
                         </div>
                       ))}
-                      {idx < preview.session.blocks.length - 1 && (item.breakAfterSec || 0) > 0 && (
-                        <div style={{ fontSize: '0.78rem', color: '#2563eb', marginTop: 6 }}>
-                          הפסקה אחרי הבלוק: {item.breakAfterSec} שניות
-                        </div>
-                      )}
+                      {idx < preview.session.blocks.length - 1 &&
+                        (item.breakAfterSec || 0) > 0 && (
+                          <div
+                            style={{ fontSize: '0.78rem', color: '#2563eb', marginTop: 6 }}
+                          >
+                            הפסקה אחרי הבלוק: {item.breakAfterSec} שניות
+                          </div>
+                        )}
                     </div>
                   ))}
                 </div>
@@ -872,16 +1029,30 @@ export function App() {
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div style={{ fontSize: '0.85rem', color: '#475569' }}>
-                  {preview.block.sets.length} סטים • {formatDurationMMSS(getBlockDurationSec(preview.block))}
+                  {preview.block.sets.length} סטים •{' '}
+                  {formatDurationMMSS(getBlockDurationSec(preview.block))}
                 </div>
                 {preview.block.sets.map((s, sIdx) => (
-                  <div key={s.id} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 12 }}>
+                  <div
+                    key={s.id}
+                    style={{
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 12,
+                      padding: 12,
+                    }}
+                  >
                     <div style={{ fontWeight: 700 }}>
-                      סט {sIdx + 1} — {s.rounds} סבבים • {s.workSec}ש׳ עבודה / {s.restBetweenExercisesSec}ש׳ מנוחה
+                      סט {sIdx + 1} — {s.rounds} סבבים • {s.workSec}ש׳ עבודה /{' '}
+                      {s.restBetweenExercisesSec}ש׳ מנוחה
                     </div>
                     <div style={{ fontSize: '0.84rem', color: '#334155', marginTop: 4 }}>
                       {s.exercises.length
-                        ? s.exercises.map((e, i) => `${i + 1}. ${exerciseNameMap.get(e.exerciseId) || e.exerciseId}`).join(' · ')
+                        ? s.exercises
+                            .map(
+                              (e, i) =>
+                                `${i + 1}. ${exerciseNameMap.get(e.exerciseId) || e.exerciseId}`
+                            )
+                            .join(' · ')
                         : 'ללא תרגילים'}
                     </div>
                   </div>
