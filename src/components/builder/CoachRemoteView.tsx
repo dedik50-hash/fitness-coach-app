@@ -62,7 +62,7 @@ function buildPhases(session: Session): Phase[] {
     block.sets.forEach((set, setIndex) => {
       const rounds = Math.max(1, set.rounds || 1);
       for (let round = 1; round <= rounds; round++) {
-        set.exercises.forEach((ex, exerciseIndex) => {
+       set.exercises.forEach((_ex, exerciseIndex) => {
           const workSec = Math.max(1, set.workSec || 30);
           phases.push({
             kind: 'work',
