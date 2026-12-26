@@ -20,6 +20,7 @@ import {
 } from './utils/storage';
 import { SessionWizard } from './components/builder/SessionWizard';
 import { CategoryRatioBar } from './components/builder/CategoryRatioBar';
+import { CoachRemoteView } from './components/builder/CoachRemoteView';
 
 const CATEGORY_LABELS: Record<WorkoutBlock['category'], string> = {
   warmup: 'חימום',
@@ -86,6 +87,7 @@ export function App() {
   const [builderMode, setBuilderMode] = useState<'session' | 'block'>('session');
   const [editingSession, setEditingSession] = useState<SyncedSession | undefined>(undefined);
   const [editingBlock, setEditingBlock] = useState<SyncedBlock | undefined>(undefined);
+  const [remoteSession, setRemoteSession] = useState<SyncedSession | null>(null);
   const [preview, setPreview] = useState<PreviewTarget>(null);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
 
@@ -218,6 +220,7 @@ export function App() {
 
   const openSessionEditor = (s: SyncedSession) => {
     setPreview(null);
+    setRemoteSession(null);
     setEditingSession(s);
     setEditingBlock(undefined);
     setBuilderMode('session');
@@ -226,11 +229,22 @@ export function App() {
 
   const openBlockEditor = (b: SyncedBlock) => {
     setPreview(null);
+    setRemoteSession(null);
     setEditingBlock(b);
     setEditingSession(undefined);
     setBuilderMode('block');
     setScreen('builder');
   };
+
+  if (remoteSession) {
+    return (
+      <CoachRemoteView
+        session={remoteSession}
+        exerciseNames={exerciseNameMap}
+        onBack={() => setRemoteSession(null)}
+      />
+    );
+  }
 
   if (screen === 'builder') {
     return (
@@ -390,7 +404,6 @@ export function App() {
           </div>
         </header>
 
-        {/* לשוניות מעבר */}
         <div
           style={{
             display: 'grid',
@@ -443,7 +456,6 @@ export function App() {
           </button>
         </div>
 
-        {/* חיפוש */}
         <input
           type="search"
           value={searchQuery}
@@ -461,7 +473,6 @@ export function App() {
           }}
         />
 
-        {/* צ'יפים נגללים לסינון שיעורים */}
         {activeTab === 'sessions' && (
           <div
             style={{
@@ -502,7 +513,6 @@ export function App() {
           </div>
         )}
 
-        {/* רשימת שיעורים */}
         {activeTab === 'sessions' ? (
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredSessions.length === 0 ? (
@@ -632,7 +642,6 @@ export function App() {
             )}
           </section>
         ) : (
-          /* רשימת בלוקים */
           <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {filteredBlocks.length === 0 ? (
               <div style={{ background: '#fff', borderRadius: 14, padding: 20, textAlign: 'center', color: '#64748b' }}>
@@ -748,7 +757,6 @@ export function App() {
         )}
       </div>
 
-      {/* מודאל צפייה */}
       {preview && (
         <div
           onClick={() => setPreview(null)}
@@ -786,7 +794,29 @@ export function App() {
                   ? preview.session.groupName || 'שיעור'
                   : `בלוק • ${CATEGORY_LABELS[preview.block.category]}`}
               </h3>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {preview.kind === 'session' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const s = preview.session;
+                      setPreview(null);
+                      setRemoteSession(s);
+                    }}
+                    style={{
+                      minHeight: 38,
+                      padding: '6px 14px',
+                      borderRadius: 9,
+                      border: 'none',
+                      background: '#16a34a',
+                      color: '#fff',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    שלט מאמן
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() =>
