@@ -71,7 +71,7 @@ function buildPhases(session: Session): Phase[] {
             round,
             exerciseIndex,
             durationSec: workSec,
-            label: `${catLabel} • סט ${setIndex + 1} • סבב ${round}`,
+            label: `${catLabel} - סט ${setIndex + 1} - סבב ${round}`,
           });
 
           const restSec = set.restBetweenExercisesSec || 0;
@@ -84,7 +84,7 @@ function buildPhases(session: Session): Phase[] {
               setIndex,
               round,
               durationSec: restSec,
-              label: `מנוחה בין תרגילים • ${catLabel}`,
+              label: `מנוחה בין תרגילים - ${catLabel}`,
             });
           }
         });
@@ -145,7 +145,7 @@ export function CoachRemoteView({
       voices.find(
         (v) =>
           v.lang.toLowerCase().startsWith('he') &&
-          /female|woman|carmit|אישה/i.test(v.name)
+          /female|woman|carmit/i.test(v.name)
       ) || voices.find((v) => v.lang.toLowerCase().startsWith('he'));
     if (heFemale) utter.voice = heFemale;
     utter.rate = 1.05;
@@ -241,6 +241,21 @@ export function CoachRemoteView({
         ? '#d97706'
         : '#0f172a';
 
+  const phaseBadgeText =
+    currentPhase?.kind === 'break'
+      ? 'הפסקה בין בלוקים'
+      : currentPhase?.kind === 'rest'
+        ? 'מנוחה'
+        : 'סבב עבודה';
+
+  const nextSummaryText = nextBlockEntry
+    ? `הבא בתור: בלוק ${(currentPhase?.blockIndex ?? 0) + 2} - ${
+        CATEGORY_LABELS[nextBlockEntry.block.category]
+      } (${formatDurationMMSS(getBlockDurationSec(nextBlockEntry.block))})`
+    : activeSet
+      ? `סט ${activeSet.rounds} סבבים - ${activeSet.workSec}ש עבודה / ${activeSet.restBetweenExercisesSec}ש מנוחה`
+      : 'סיום שיעור';
+
   return (
     <div
       dir="rtl"
@@ -276,7 +291,7 @@ export function CoachRemoteView({
             color: '#334155',
           }}
         >
-          < חזרה לשיעור
+          {'< חזרה לשיעור'}
         </button>
         <div
           style={{
@@ -295,16 +310,16 @@ export function CoachRemoteView({
           <span
             style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }}
           />
-          מחובר לטאבלט • LIVE SYNC ACTIVE
+          {'מחובר לטאבלט - LIVE SYNC'}
         </div>
       </div>
 
       <div>
         <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900 }}>
-          שלט מאמן • COACH REMOTE
+          {'שלט מאמן - COACH REMOTE'}
         </h1>
         <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: 2 }}>
-          {session.groupName || 'שיעור'} • סך הכל: {formatDurationMMSS(totalSessionSec)}
+          {`${session.groupName || 'שיעור'} - סך הכל: ${formatDurationMMSS(totalSessionSec)}`}
         </div>
       </div>
 
@@ -354,11 +369,7 @@ export function CoachRemoteView({
             color: '#334155',
           }}
         >
-          {currentPhase?.kind === 'break'
-            ? 'הפסקה בין בלוקים • INTER-BLOCK BREAK'
-            : currentPhase?.kind === 'rest'
-              ? 'מנוחה • REST'
-              : 'סבב עבודה • ACTIVE WORK'}
+          {phaseBadgeText}
         </span>
 
         <div style={{ fontSize: '1.15rem', fontWeight: 800, textAlign: 'center' }}>
@@ -411,7 +422,7 @@ export function CoachRemoteView({
               cursor: 'pointer',
             }}
           >
-            +15 שנ
+            {'+15 שנ'}
           </button>
           <button
             type="button"
@@ -426,7 +437,7 @@ export function CoachRemoteView({
               cursor: 'pointer',
             }}
           >
-            -10 שנ
+            {'-10 שנ'}
           </button>
         </div>
       </div>
@@ -446,7 +457,7 @@ export function CoachRemoteView({
             cursor: 'pointer',
           }}
         >
-          התחל שיעור
+          {'התחל שיעור'}
         </button>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -483,7 +494,7 @@ export function CoachRemoteView({
               cursor: 'pointer',
             }}
           >
-            דלג לשלב הבא • SKIP
+            {'דלג לשלב הבא - SKIP'}
           </button>
         </div>
       )}
@@ -499,15 +510,7 @@ export function CoachRemoteView({
           gap: 8,
         }}
       >
-        <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>
-          {nextBlockEntry
-            ? `הבא בתור: בלוק ${(currentPhase?.blockIndex ?? 0) + 2} - ${
-                CATEGORY_LABELS[nextBlockEntry.block.category]
-              } (${formatDurationMMSS(getBlockDurationSec(nextBlockEntry.block))})`
-            : activeSet
-              ? `סט ${activeSet.rounds} סבבים - ${activeSet.workSec}ש עבודה / ${activeSet.restBetweenExercisesSec}ש מנוחה`
-              : 'סיום שיעור'}
-        </div>
+        <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>{nextSummaryText}</div>
 
         {nextBlockEntry && (
           <div style={{ display: 'flex', gap: 8, overflowX: 'auto' }}>
