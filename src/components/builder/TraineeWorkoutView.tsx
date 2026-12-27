@@ -6,6 +6,13 @@ type TraineeWorkoutViewProps = {
   onExit?: () => void;
 };
 
+type Palette = {
+  accent: string;
+  bgStart: string;
+  bgEnd: string;
+  hint: string;
+};
+
 function lerp(a: number, b: number, t: number) {
   return a + (b - a) * t;
 }
@@ -20,70 +27,93 @@ function mixHex(hexA: string, hexB: string, t: number) {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-function getWorkPaletteByStep(elapsedSec: number, durationSec: number) {
-  const safeDuration = Math.max(10, durationSec);
-  const stepElapsed = Math.floor(Math.max(0, elapsedSec) / 10) * 10;
-  const ratio = Math.max(0, Math.min(1, stepElapsed / safeDuration));
+// פלטה: אדום כהה -> אדום בהיר -> כתום -> כחול
+function getWorkPalette(elapsedSec: number, durationSec: number): Palette {
+  const safeDuration = Math.max(1, durationSec);
+  const ratio = Math.max(0, Math.min(1, elapsedSec / safeDuration));
 
-  if (ratio < 0.5) {
-    const t = ratio / 0.5;
+  if (ratio < 0.33) {
+    const t = ratio / 0.33;
     return {
-      accent: mixHex('#dc2626', '#16a34a', t),
-      bgStart: mixHex('#fef2f2', '#f0fdf4', t),
-      bgEnd: mixHex('#fee2e2', '#dcfce7', t),
-      hint: 'עבודה — מדרגת עצימות ראשונה',
+      accent: mixHex('#7f1d1d', '#ef4444', t),
+      bgStart: mixHex('#450a0a', '#fef2f2', t),
+      bgEnd: mixHex('#7f1d1d', '#fee2e2', t),
+      hint: 'פתיחה — עצימות עולה',
     };
   }
 
-  const t = (ratio - 0.5) / 0.5;
+  if (ratio < 0.68) {
+    const t = (ratio - 0.33) / 0.35;
+    return {
+      accent: mixHex('#ef4444', '#f97316', t),
+      bgStart: mixHex('#fef2f2', '#fff7ed', t),
+      bgEnd: mixHex('#fee2e2', '#ffedd5', t),
+      hint: 'שיא המאמץ',
+    };
+  }
+
+  const t = (ratio - 0.68) / 0.32;
   return {
-    accent: mixHex('#16a34a', '#0284c7', t),
-    bgStart: mixHex('#f0fdf4', '#f0f9ff', t),
-    bgEnd: mixHex('#dcfce7', '#e0f2fe', t),
-    hint: 'מתקרבים למנוחה',
+    accent: mixHex('#f97316', '#0284c7', t),
+    bgStart: mixHex('#fff7ed', '#f0f9ff', t),
+    bgEnd: mixHex('#ffedd5', '#dbeafe', t),
+    hint: 'סיום מקטע — מתקרבים למנוחה',
   };
 }
 
-function useSmoothProgress(live: LiveWorkoutState | null) {
-  const [progress, setProgress] = useState(0);
-  const anchorRef = useRef<{
+function useSyncedClock(live: LiveWorkoutState | null) {
+  const [displayRemainingSec, setDisplayRemainingSec] = useState(0);
+  const [smoothProgress, setSmoothProgress] = useState(0);
+
+  const syncRef = useRef<{
     key: string;
-    baseElapsedSec: number;
-    anchorPerfMs: number;
     durationSec: number;
+    remainingAtSync: number;
+    syncPerfMs: number;
     paused: boolean;
+    started: boolean;
   } | null>(null);
 
   useEffect(() => {
     if (!live || !live.started || live.phaseDurationSec <= 0) {
-      anchorRef.current = null;
-      setProgress(0);
+      syncRef.current = null;
+      setDisplayRemainingSec(0);
+      setSmoothProgress(0);
       return;
     }
 
-    const durationSec = live.phaseDurationSec;
-    const serverElapsed = Math.max(0, Math.min(durationSec, durationSec - live.remainingSec));
-    const phaseKey = `${live.sessionId}:${live.phaseIndex}:${durationSec}`;
-    const prev = anchorRef.current;
-    const nowPerf = performance.now();
+    const durationSec = Math.max(1, live.phaseDurationSec);
+    const serverRemaining = Math.max(0, Math.min(durationSec, live.remainingSec));
+    const key = `${live.sessionId}:${live.phaseIndex}:${durationSec}`;
+    const now = performance.now();
+    const prev = syncRef.current;
 
-    let shouldReanchor = !prev || prev.key !== phaseKey || prev.paused !== live.paused;
-    if (!shouldReanchor && prev && !live.paused) {
-      const predictedElapsed = prev.baseElapsedSec + (nowPerf - prev.anchorPerfMs) / 1000;
-      if (Math.abs(predictedElapsed - serverElapsed) > 1.6) {
-        shouldReanchor = true;
-      }
+    // מקבלים עיגון חדש כשמשתנה שלב/סטטוס השהיה, או כשיש סטייה אמיתית (> 1.5s) מהשעון המקומי
+    let predictedRemaining = serverRemaining;
+    if (prev && prev.key === key && prev.started && !prev.paused) {
+      const elapsedSinceSync = (now - prev.syncPerfMs) / 1000;
+      predictedRemaining = Math.max(0, prev.remainingAtSync - elapsedSinceSync);
     }
 
-    if (shouldReanchor) {
-      anchorRef.current = {
-        key: phaseKey,
-        baseElapsedSec: serverElapsed,
-        anchorPerfMs: nowPerf,
+    const drift = Math.abs(predictedRemaining - serverRemaining);
+    const shouldAnchor =
+      !prev ||
+      prev.key !== key ||
+      prev.paused !== live.paused ||
+      prev.started !== live.started ||
+      drift > 1.5;
+
+    if (shouldAnchor) {
+      syncRef.current = {
+        key,
         durationSec,
+        remainingAtSync: serverRemaining,
+        syncPerfMs: now,
         paused: live.paused,
+        started: live.started,
       };
-      setProgress(serverElapsed / durationSec);
+      setDisplayRemainingSec(Math.ceil(serverRemaining));
+      setSmoothProgress(Math.max(0, Math.min(1, 1 - serverRemaining / durationSec)));
     }
   }, [
     live?.sessionId,
@@ -96,16 +126,26 @@ function useSmoothProgress(live: LiveWorkoutState | null) {
 
   useEffect(() => {
     if (!live || !live.started || live.phaseDurationSec <= 0) return;
+
     let rafId = 0;
+    let lastSecShown = -1;
 
     const tick = () => {
-      const anchor = anchorRef.current;
+      const anchor = syncRef.current;
       if (anchor) {
-        const elapsed = anchor.paused
-          ? anchor.baseElapsedSec
-          : anchor.baseElapsedSec + (performance.now() - anchor.anchorPerfMs) / 1000;
-        const clamped = Math.max(0, Math.min(anchor.durationSec, elapsed));
-        setProgress(clamped / anchor.durationSec);
+        const elapsedSinceSync = anchor.paused
+          ? 0
+          : Math.max(0, (performance.now() - anchor.syncPerfMs) / 1000);
+        const rem = Math.max(0, anchor.remainingAtSync - elapsedSinceSync);
+        const elapsedTotal = Math.max(0, Math.min(anchor.durationSec, anchor.durationSec - rem));
+
+        setSmoothProgress(elapsedTotal / anchor.durationSec);
+
+        const secInt = Math.ceil(rem);
+        if (secInt !== lastSecShown) {
+          lastSecShown = secInt;
+          setDisplayRemainingSec(secInt);
+        }
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -114,7 +154,7 @@ function useSmoothProgress(live: LiveWorkoutState | null) {
     return () => cancelAnimationFrame(rafId);
   }, [live?.started, live?.phaseDurationSec, live?.paused]);
 
-  return progress;
+  return { displayRemainingSec, smoothProgress };
 }
 
 function formatExerciseTitle(raw: string): string {
@@ -153,17 +193,19 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     }
   };
 
+  const { displayRemainingSec, smoothProgress } = useSyncedClock(live);
+
   useEffect(() => {
     if (!live || !live.started || live.paused || muted) return;
-    if (live.remainingSec < 1 || live.remainingSec > 3) return;
+    if (displayRemainingSec < 1 || displayRemainingSec > 3) return;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
 
-    const key = `${live.sessionId}-${live.phaseIndex}-${live.remainingSec}`;
+    const key = `${live.sessionId}-${live.phaseIndex}-${displayRemainingSec}`;
     if (lastSpokenRef.current === key) return;
     lastSpokenRef.current = key;
 
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(String(live.remainingSec));
+    const utter = new SpeechSynthesisUtterance(String(displayRemainingSec));
     utter.lang = 'he-IL';
     const voices = window.speechSynthesis.getVoices();
     const heFemale =
@@ -175,11 +217,9 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     if (heFemale) utter.voice = heFemale;
     utter.rate = 1.05;
     window.speechSynthesis.speak(utter);
-  }, [live, muted]);
+  }, [live, displayRemainingSec, muted]);
 
-  const smoothProgress = useSmoothProgress(live);
-
-  const palette = useMemo(() => {
+  const palette = useMemo<Palette>(() => {
     if (!live) {
       return { accent: '#0284c7', bgStart: '#0f172a', bgEnd: '#1e293b', hint: '' };
     }
@@ -187,9 +227,9 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     if (isRest) {
       return { accent: '#0284c7', bgStart: '#f0f9ff', bgEnd: '#dbeafe', hint: 'זמן התאוששות' };
     }
-    const elapsedSec = Math.max(0, live.phaseDurationSec - live.remainingSec);
-    return getWorkPaletteByStep(elapsedSec, live.phaseDurationSec);
-  }, [live]);
+    const elapsedSec = Math.max(0, live.phaseDurationSec - displayRemainingSec);
+    return getWorkPalette(elapsedSec, live.phaseDurationSec);
+  }, [live, displayRemainingSec]);
 
   if (!live || !live.started) {
     return (
@@ -240,8 +280,8 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     );
   }
 
-  const isWarning = live.remainingSec <= 3 && !live.paused;
-  const elapsedSec = Math.max(0, live.phaseDurationSec - live.remainingSec);
+  const isWarning = displayRemainingSec <= 3 && !live.paused;
+  const elapsedSec = Math.max(0, live.phaseDurationSec - displayRemainingSec);
   const stepNumber = Math.floor(elapsedSec / 10) + 1;
 
   const size = 340;
@@ -267,7 +307,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
         padding: '20px 32px',
         boxSizing: 'border-box',
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        transition: 'background 0.8s ease',
+        transition: 'background 0.6s ease',
         overflowX: 'hidden',
       }}
     >
@@ -285,7 +325,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             fontSize: '1.1rem',
             fontWeight: 800,
             color: '#334155',
-            background: 'rgba(255,255,255,0.85)',
+            background: 'rgba(255,255,255,0.88)',
             padding: '8px 16px',
             borderRadius: 999,
             border: '1px solid #e2e8f0',
@@ -308,7 +348,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             color: palette.accent,
             fontWeight: 800,
             fontSize: '1rem',
-            transition: 'color 0.6s ease, border-color 0.6s ease',
+            transition: 'color 0.5s ease, border-color 0.5s ease',
           }}
         >
           {live.paused
@@ -356,7 +396,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
               cx={size / 2}
               cy={size / 2}
               r={radius}
-              fill="rgba(255, 255, 255, 0.78)"
+              fill="rgba(255, 255, 255, 0.82)"
               stroke="rgba(15, 23, 42, 0.08)"
               strokeWidth={strokeWidth}
             />
@@ -365,12 +405,12 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
               cy={size / 2}
               r={radius}
               fill="none"
-              stroke={isWarning ? '#dc2626' : palette.accent}
+              stroke={isWarning ? '#7f1d1d' : palette.accent}
               strokeWidth={strokeWidth}
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke 0.7s ease' }}
+              style={{ transition: 'stroke 0.5s ease' }}
             />
           </svg>
 
@@ -393,17 +433,17 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
                 lineHeight: 1,
                 letterSpacing: '-0.03em',
                 fontVariantNumeric: 'tabular-nums',
-                color: isWarning ? '#b91c1c' : '#0f172a',
+                color: isWarning ? '#7f1d1d' : '#0f172a',
               }}
             >
-              {formatDurationMMSS(live.remainingSec)}
+              {formatDurationMMSS(displayRemainingSec)}
             </div>
             <div
               style={{
                 fontSize: '1.05rem',
                 fontWeight: 700,
                 lineHeight: 1.35,
-                color: isWarning ? '#dc2626' : '#475569',
+                color: isWarning ? '#7f1d1d' : '#475569',
                 maxWidth: 210,
               }}
             >
