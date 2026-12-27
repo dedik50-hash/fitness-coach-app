@@ -117,10 +117,19 @@ function useSmoothProgress(live: LiveWorkoutState | null) {
   return progress;
 }
 
+function formatExerciseTitle(raw: string): string {
+  return raw
+    .split('/')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' / ');
+}
+
 export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
   const [live, setLive] = useState<LiveWorkoutState | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
+  const [audioUnlocked, setAudioUnlocked] = useState(false);
   const lastSpokenRef = useRef<string>('');
 
   useEffect(() => {
@@ -133,6 +142,16 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     );
     return () => unsub();
   }, []);
+
+  const unlockAudio = () => {
+    if (audioUnlocked) return;
+    setAudioUnlocked(true);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const warm = new SpeechSynthesisUtterance('');
+      warm.volume = 0;
+      window.speechSynthesis.speak(warm);
+    }
+  };
 
   useEffect(() => {
     if (!live || !live.started || live.paused || muted) return;
@@ -176,6 +195,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     return (
       <div
         dir="rtl"
+        onClick={unlockAudio}
         style={{
           minHeight: '100dvh',
           background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
@@ -230,9 +250,13 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - smoothProgress);
 
+  const currentExercise = formatExerciseTitle(live.currentExerciseName || live.phaseLabel || '');
+  const nextExercise = formatExerciseTitle(live.nextExerciseName || 'סיום השיעור');
+
   return (
     <div
       dir="rtl"
+      onClick={unlockAudio}
       style={{
         minHeight: '100dvh',
         background: `linear-gradient(135deg, ${palette.bgStart} 0%, ${palette.bgEnd} 100%)`,
@@ -244,7 +268,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
         boxSizing: 'border-box',
         fontFamily: 'system-ui, -apple-system, sans-serif',
         transition: 'background 0.8s ease',
-        overflow: 'hidden',
+        overflowX: 'hidden',
       }}
     >
       <header
@@ -301,7 +325,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
         style={{
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: 'minmax(340px, 420px) 1fr',
+          gridTemplateColumns: 'minmax(300px, 380px) minmax(0, 1fr)',
           alignItems: 'center',
           gap: 40,
           maxWidth: 1220,
@@ -326,7 +350,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             width={size}
             height={size}
             viewBox={`0 0 ${size} ${size}`}
-            style={{ transform: 'rotate(-90deg)' }}
+            style={{ transform: 'rotate(-90deg)', overflow: 'visible' }}
           >
             <circle
               cx={size / 2}
@@ -364,7 +388,7 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
           >
             <div
               style={{
-                fontSize: '4.6rem',
+                fontSize: '4.4rem',
                 fontWeight: 900,
                 lineHeight: 1,
                 letterSpacing: '-0.03em',
@@ -392,36 +416,43 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
           style={{
             background: 'rgba(255, 255, 255, 0.95)',
             borderRadius: 28,
-            padding: '36px',
+            padding: '32px 36px',
             boxShadow: '0 14px 36px rgba(15, 23, 42, 0.08)',
             border: '1px solid rgba(226, 232, 240, 0.9)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 28,
+            gap: 24,
             textAlign: 'center',
+            minWidth: 0,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ fontSize: '1rem', fontWeight: 800, color: palette.accent }}>
               עכשיו
             </div>
             <div
               style={{
-                fontSize: 'clamp(2.2rem, 3.8vw, 3.2rem)',
+                fontSize: 'clamp(1.65rem, 2.9vw, 2.55rem)',
                 fontWeight: 900,
                 lineHeight: 1.35,
                 color: '#0f172a',
+                overflowWrap: 'anywhere',
                 wordBreak: 'break-word',
+                whiteSpace: 'normal',
+                minHeight: '2.7em',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
               }}
             >
-              {live.currentExerciseName || live.phaseLabel}
+              {currentExercise}
             </div>
           </div>
 
           <div
             style={{
               borderTop: '1.5px solid #e2e8f0',
-              paddingTop: 22,
+              paddingTop: 20,
               display: 'flex',
               flexDirection: 'column',
               gap: 8,
@@ -432,13 +463,15 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             </div>
             <div
               style={{
-                fontSize: 'clamp(1.3rem, 2.2vw, 1.75rem)',
+                fontSize: 'clamp(1.2rem, 2vw, 1.65rem)',
                 fontWeight: 800,
                 lineHeight: 1.35,
                 color: '#334155',
+                overflowWrap: 'anywhere',
+                wordBreak: 'break-word',
               }}
             >
-              {live.nextExerciseName || 'סיום השיעור'}
+              {nextExercise}
               {live.nextRestSec > 0 ? ` (${live.nextRestSec} שנ׳ מנוחה)` : ''}
             </div>
           </div>
@@ -455,7 +488,11 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
       >
         <button
           type="button"
-          onClick={() => setMuted((m) => !m)}
+          onClick={(e) => {
+            e.stopPropagation();
+            unlockAudio();
+            setMuted((m) => !m);
+          }}
           style={{
             minHeight: 42,
             padding: '0 18px',
@@ -474,7 +511,10 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
         {onExit && (
           <button
             type="button"
-            onClick={onExit}
+            onClick={(e) => {
+              e.stopPropagation();
+              onExit();
+            }}
             style={{
               minHeight: 42,
               padding: '0 18px',
