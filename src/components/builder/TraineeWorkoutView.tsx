@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { subscribeLiveState, type LiveWorkoutState } from '../../liveSync';
 import { formatDurationMMSS } from '../../utils/durationCalculator';
 
@@ -6,15 +6,131 @@ type TraineeWorkoutViewProps = {
   onExit?: () => void;
 };
 
+function lerp(a: number, b: number, t: number) {
+  return a + (b - a) * t;
+}
+
+function mixHex(hexA: string, hexB: string, t: number) {
+  const clamped = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(lerp((a >> 16) & 255, (b >> 16) & 255, clamped));
+  const g = Math.round(lerp((a >> 8) & 255, (b >> 8) & 255, clamped));
+  const bl = Math.round(lerp(a & 255, b & 255, clamped));
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
+function getWorkPaletteByStep(elapsedSec: number, durationSec: number) {
+  const safeDuration = Math.max(10, durationSec);
+  const stepElapsed = Math.floor(Math.max(0, elapsedSec) / 10) * 10;
+  const ratio = Math.max(0, Math.min(1, stepElapsed / safeDuration));
+
+  if (ratio < 0.5) {
+    const t = ratio / 0.5;
+    return {
+      accent: mixHex('#dc2626', '#16a34a', t),
+      bgStart: mixHex('#fef2f2', '#f0fdf4', t),
+      bgEnd: mixHex('#fee2e2', '#dcfce7', t),
+      hint: 'עבודה — מדרגת עצימות ראשונה',
+    };
+  }
+
+  const t = (ratio - 0.5) / 0.5;
+  return {
+    accent: mixHex('#16a34a', '#0284c7', t),
+    bgStart: mixHex('#f0fdf4', '#f0f9ff', t),
+    bgEnd: mixHex('#dcfce7', '#e0f2fe', t),
+    hint: 'מתקרבים למנוחה',
+  };
+}
+
+function useSmoothProgress(live: LiveWorkoutState | null) {
+  const [progress, setProgress] = useState(0);
+  const anchorRef = useRef<{
+    key: string;
+    baseElapsedSec: number;
+    anchorPerfMs: number;
+    durationSec: number;
+    paused: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!live || !live.started || live.phaseDurationSec <= 0) {
+      anchorRef.current = null;
+      setProgress(0);
+      return;
+    }
+
+    const durationSec = live.phaseDurationSec;
+    const serverElapsed = Math.max(0, Math.min(durationSec, durationSec - live.remainingSec));
+    const phaseKey = `${live.sessionId}:${live.phaseIndex}:${durationSec}`;
+    const prev = anchorRef.current;
+    const nowPerf = performance.now();
+
+    let shouldReanchor = !prev || prev.key !== phaseKey || prev.paused !== live.paused;
+    if (!shouldReanchor && prev && !live.paused) {
+      const predictedElapsed = prev.baseElapsedSec + (nowPerf - prev.anchorPerfMs) / 1000;
+      if (Math.abs(predictedElapsed - serverElapsed) > 1.6) {
+        shouldReanchor = true;
+      }
+    }
+
+    if (shouldReanchor) {
+      anchorRef.current = {
+        key: phaseKey,
+        baseElapsedSec: serverElapsed,
+        anchorPerfMs: nowPerf,
+        durationSec,
+        paused: live.paused,
+      };
+      setProgress(serverElapsed / durationSec);
+    }
+  }, [
+    live?.sessionId,
+    live?.phaseIndex,
+    live?.phaseDurationSec,
+    live?.remainingSec,
+    live?.paused,
+    live?.started,
+  ]);
+
+  useEffect(() => {
+    if (!live || !live.started || live.phaseDurationSec <= 0) return;
+    let rafId = 0;
+
+    const tick = () => {
+      const anchor = anchorRef.current;
+      if (anchor) {
+        const elapsed = anchor.paused
+          ? anchor.baseElapsedSec
+          : anchor.baseElapsedSec + (performance.now() - anchor.anchorPerfMs) / 1000;
+        const clamped = Math.max(0, Math.min(anchor.durationSec, elapsed));
+        setProgress(clamped / anchor.durationSec);
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [live?.started, live?.phaseDurationSec, live?.paused]);
+
+  return progress;
+}
+
 export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
   const [live, setLive] = useState<LiveWorkoutState | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const lastSpokenRef = useRef<string>('');
 
   useEffect(() => {
-    const unsub = subscribeLiveState((data) => {
-      setLive(data);
-    });
+    const unsub = subscribeLiveState(
+      (data) => {
+        setSyncError(null);
+        setLive(data);
+      },
+      (err) => setSyncError(err.message)
+    );
     return () => unsub();
   }, []);
 
@@ -42,39 +158,55 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
     window.speechSynthesis.speak(utter);
   }, [live, muted]);
 
+  const smoothProgress = useSmoothProgress(live);
+
+  const palette = useMemo(() => {
+    if (!live) {
+      return { accent: '#0284c7', bgStart: '#0f172a', bgEnd: '#1e293b', hint: '' };
+    }
+    const isRest = live.phaseKind === 'rest' || live.phaseKind === 'break';
+    if (isRest) {
+      return { accent: '#0284c7', bgStart: '#f0f9ff', bgEnd: '#dbeafe', hint: 'זמן התאוששות' };
+    }
+    const elapsedSec = Math.max(0, live.phaseDurationSec - live.remainingSec);
+    return getWorkPaletteByStep(elapsedSec, live.phaseDurationSec);
+  }, [live]);
+
   if (!live || !live.started) {
     return (
       <div
         dir="rtl"
         style={{
           minHeight: '100dvh',
-          background: '#0f172a',
+          background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
           color: '#f8fafc',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 16,
-          padding: 24,
+          padding: 32,
           textAlign: 'center',
           fontFamily: 'system-ui, -apple-system, sans-serif',
         }}
       >
-        <div style={{ fontSize: '2rem', fontWeight: 900 }}>
+        <div style={{ fontSize: '2.4rem', fontWeight: 900, lineHeight: 1.2 }}>
           {live?.sessionTitle || 'ממתין לתחילת האימון...'}
         </div>
-        <div style={{ fontSize: '1.1rem', color: '#94a3b8' }}>
-          הטאבלט מסונכרן ומוכן — האימון יעלה מיד כשהמאמנת תלחץ "התחל שיעור"
+        <div style={{ fontSize: '1.15rem', color: '#94a3b8' }}>
+          {syncError
+            ? `שגיאת סנכרון: ${syncError}`
+            : 'המסך מחובר ומסונכרן — האימון יעלה מיד כשהמאמן ילחץ "התחל שיעור"'}
         </div>
         {onExit && (
           <button
             type="button"
             onClick={onExit}
             style={{
-              marginTop: 12,
-              padding: '10px 18px',
+              marginTop: 16,
+              padding: '10px 20px',
               borderRadius: 12,
-              border: '1px solid #334155',
+              border: '1px solid #475569',
               background: '#1e293b',
               color: '#f8fafc',
               fontWeight: 700,
@@ -89,98 +221,95 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
   }
 
   const isWarning = live.remainingSec <= 3 && !live.paused;
-  const isRest = live.phaseKind === 'rest' || live.phaseKind === 'break';
+  const elapsedSec = Math.max(0, live.phaseDurationSec - live.remainingSec);
+  const stepNumber = Math.floor(elapsedSec / 10) + 1;
 
-  const bgGradient = isWarning
-    ? 'linear-gradient(135deg, #fee2e2 0%, #fecaca 100%)'
-    : isRest
-      ? 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)'
-      : 'linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%)';
-
-  const accentColor = isWarning
-    ? '#dc2626'
-    : isRest
-      ? '#0284c7'
-      : '#16a34a';
-
-  const progressRatio =
-    live.phaseDurationSec > 0
-      ? Math.max(
-          0,
-          Math.min(1, (live.phaseDurationSec - live.remainingSec) / live.phaseDurationSec)
-        )
-      : 0;
-
-  const radius = 128;
+  const size = 340;
+  const strokeWidth = 22;
+  const radius = (size - strokeWidth) / 2 - 8;
   const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - progressRatio);
+  const dashOffset = circumference * (1 - smoothProgress);
 
   return (
     <div
       dir="rtl"
       style={{
         minHeight: '100dvh',
-        background: bgGradient,
+        background: `linear-gradient(135deg, ${palette.bgStart} 0%, ${palette.bgEnd} 100%)`,
         color: '#0f172a',
         display: 'flex',
         flexDirection: 'column',
         justifyContent: 'space-between',
-        padding: '18px 28px',
+        padding: '20px 32px',
         boxSizing: 'border-box',
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        transition: 'background 0.4s ease',
+        transition: 'background 0.8s ease',
+        overflow: 'hidden',
       }}
     >
-      {/* שורה עליונה */}
-      <div
+      <header
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
+          display: 'grid',
+          gridTemplateColumns: '1fr auto 1fr',
           alignItems: 'center',
           gap: 16,
         }}
       >
-        <div style={{ fontSize: '1.1rem', fontWeight: 800 }}>
-          {`בלוק ${live.blockIndex + 1} מתוך ${live.totalBlocks}`}
-        </div>
-        <div style={{ fontSize: '1.35rem', fontWeight: 900 }}>
-          {live.sessionTitle}
-        </div>
         <div
           style={{
-            padding: '6px 14px',
+            justifySelf: 'start',
+            fontSize: '1.1rem',
+            fontWeight: 800,
+            color: '#334155',
+            background: 'rgba(255,255,255,0.85)',
+            padding: '8px 16px',
+            borderRadius: 999,
+            border: '1px solid #e2e8f0',
+          }}
+        >
+          {`בלוק ${live.blockIndex + 1} מתוך ${live.totalBlocks}`}
+        </div>
+
+        <div style={{ fontSize: '1.45rem', fontWeight: 900, textAlign: 'center' }}>
+          {live.sessionTitle}
+        </div>
+
+        <div
+          style={{
+            justifySelf: 'end',
+            padding: '8px 18px',
             borderRadius: 999,
             background: '#fff',
-            border: `2px solid ${accentColor}`,
-            color: accentColor,
+            border: `2px solid ${palette.accent}`,
+            color: palette.accent,
             fontWeight: 800,
-            fontSize: '0.95rem',
+            fontSize: '1rem',
+            transition: 'color 0.6s ease, border-color 0.6s ease',
           }}
         >
           {live.paused
             ? 'מושהה'
             : live.phaseKind === 'work'
-              ? 'סבב עבודה'
+              ? `סבב עבודה • מקטע ${stepNumber}`
               : live.phaseKind === 'rest'
                 ? 'מנוחה'
                 : 'הפסקה בין בלוקים'}
         </div>
-      </div>
+      </header>
 
-      {/* תוכן מרכזי רוחבי לטאבלט */}
-      <div
+      <main
         style={{
           flex: 1,
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          gridTemplateColumns: 'minmax(340px, 420px) 1fr',
           alignItems: 'center',
-          gap: 28,
-          maxWidth: 1200,
+          gap: 40,
+          maxWidth: 1220,
           width: '100%',
           margin: '0 auto',
+          padding: '16px 0',
         }}
       >
-        {/* טיימר וקשת התקדמות */}
         <div
           style={{
             display: 'flex',
@@ -188,99 +317,135 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             alignItems: 'center',
             justifyContent: 'center',
             position: 'relative',
+            width: size,
+            height: size,
+            margin: '0 auto',
           }}
         >
-          <svg width="310" height="310" viewBox="0 0 310 310" style={{ transform: 'rotate(-90deg)' }}>
+          <svg
+            width={size}
+            height={size}
+            viewBox={`0 0 ${size} ${size}`}
+            style={{ transform: 'rotate(-90deg)' }}
+          >
             <circle
-              cx="155"
-              cy="155"
+              cx={size / 2}
+              cy={size / 2}
               r={radius}
-              fill="none"
+              fill="rgba(255, 255, 255, 0.78)"
               stroke="rgba(15, 23, 42, 0.08)"
-              strokeWidth="22"
+              strokeWidth={strokeWidth}
             />
             <circle
-              cx="155"
-              cy="155"
+              cx={size / 2}
+              cy={size / 2}
               r={radius}
               fill="none"
-              stroke={accentColor}
-              strokeWidth="22"
+              stroke={isWarning ? '#dc2626' : palette.accent}
+              strokeWidth={strokeWidth}
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 0.35s linear, stroke 0.3s ease' }}
+              style={{ transition: 'stroke 0.7s ease' }}
             />
           </svg>
 
           <div
             style={{
               position: 'absolute',
+              inset: 34,
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              gap: 10,
             }}
           >
             <div
               style={{
-                fontSize: 'clamp(4.5rem, 11vw, 6.2rem)',
+                fontSize: '4.6rem',
                 fontWeight: 900,
                 lineHeight: 1,
+                letterSpacing: '-0.03em',
                 fontVariantNumeric: 'tabular-nums',
                 color: isWarning ? '#b91c1c' : '#0f172a',
               }}
             >
               {formatDurationMMSS(live.remainingSec)}
             </div>
-            <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#475569', marginTop: 6 }}>
-              {isWarning ? '3 שניות אחרונות!' : live.phaseLabel}
+            <div
+              style={{
+                fontSize: '1.05rem',
+                fontWeight: 700,
+                lineHeight: 1.35,
+                color: isWarning ? '#dc2626' : '#475569',
+                maxWidth: 210,
+              }}
+            >
+              {isWarning ? '3 שניות אחרונות!' : palette.hint || live.phaseLabel}
             </div>
           </div>
         </div>
 
-        {/* כרטיס תרגיל נוכחי והבא בתור */}
-        <div
+        <section
           style={{
-            background: 'rgba(255, 255, 255, 0.92)',
-            borderRadius: 24,
-            padding: '28px 24px',
-            boxShadow: '0 10px 30px rgba(15, 23, 42, 0.08)',
+            background: 'rgba(255, 255, 255, 0.95)',
+            borderRadius: 28,
+            padding: '36px',
+            boxShadow: '0 14px 36px rgba(15, 23, 42, 0.08)',
+            border: '1px solid rgba(226, 232, 240, 0.9)',
             display: 'flex',
             flexDirection: 'column',
-            gap: 18,
+            gap: 28,
+            textAlign: 'center',
           }}
         >
-          <div>
-            <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#64748b' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ fontSize: '1rem', fontWeight: 800, color: palette.accent }}>
               עכשיו
             </div>
-            <div style={{ fontSize: 'clamp(2rem, 4.5vw, 3rem)', fontWeight: 900, marginTop: 4 }}>
+            <div
+              style={{
+                fontSize: 'clamp(2.2rem, 3.8vw, 3.2rem)',
+                fontWeight: 900,
+                lineHeight: 1.35,
+                color: '#0f172a',
+                wordBreak: 'break-word',
+              }}
+            >
               {live.currentExerciseName || live.phaseLabel}
             </div>
           </div>
 
           <div
             style={{
-              borderTop: '1px solid #e2e8f0',
-              paddingTop: 14,
+              borderTop: '1.5px solid #e2e8f0',
+              paddingTop: 22,
               display: 'flex',
               flexDirection: 'column',
-              gap: 4,
+              gap: 8,
             }}
           >
-            <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#64748b' }}>
+            <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#64748b' }}>
               הבא בתור
             </div>
-            <div style={{ fontSize: '1.35rem', fontWeight: 800, color: '#1e293b' }}>
+            <div
+              style={{
+                fontSize: 'clamp(1.3rem, 2.2vw, 1.75rem)',
+                fontWeight: 800,
+                lineHeight: 1.35,
+                color: '#334155',
+              }}
+            >
               {live.nextExerciseName || 'סיום השיעור'}
-              {live.nextRestSec > 0 ? ` (${live.nextRestSec} שנ מנוחה)` : ''}
+              {live.nextRestSec > 0 ? ` (${live.nextRestSec} שנ׳ מנוחה)` : ''}
             </div>
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
 
-      {/* שורה תחתונה נקייה */}
-      <div
+      <footer
         style={{
           display: 'flex',
           justifyContent: 'space-between',
@@ -293,11 +458,13 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
           onClick={() => setMuted((m) => !m)}
           style={{
             minHeight: 42,
-            padding: '0 16px',
+            padding: '0 18px',
             borderRadius: 12,
             border: '1px solid #cbd5e1',
             background: '#fff',
+            color: '#0f172a',
             fontWeight: 700,
+            fontSize: '0.92rem',
             cursor: 'pointer',
           }}
         >
@@ -310,18 +477,20 @@ export function TraineeWorkoutView({ onExit }: TraineeWorkoutViewProps) {
             onClick={onExit}
             style={{
               minHeight: 42,
-              padding: '0 16px',
+              padding: '0 18px',
               borderRadius: 12,
               border: '1px solid #cbd5e1',
               background: '#fff',
+              color: '#334155',
               fontWeight: 700,
+              fontSize: '0.92rem',
               cursor: 'pointer',
             }}
           >
             יציאה מתצוגת טאבלט
           </button>
         )}
-      </div>
+      </footer>
     </div>
   );
 }
