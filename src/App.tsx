@@ -308,7 +308,6 @@ export function App() {
               ? currentSet?.exercises[exIdx]?.exerciseId
               : undefined;
 
-          // איתור התרגיל הבא: קודם באותו סט, אחר כך בסט הבא באותו בלוק, ורק אז בבלוק הבא
           let nextExId: string | undefined;
           if (payload.phase?.kind === 'work') {
             nextExId =
@@ -662,4 +661,456 @@ export function App() {
                   color: '#64748b',
                 }}
               >
-                לא נמצאו ש
+                לא נמצאו שיעורים תואמים.
+              </div>
+            ) : (
+              filteredSessions.map((s) => {
+                const isConfirming = confirmDeleteId === s.id;
+                return (
+                  <div
+                    key={s.id}
+                    onClick={() => setPreview({ kind: 'session', session: s })}
+                    style={{
+                      background: '#fff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 14,
+                      padding: 14,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: 8,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '1.02rem' }}>
+                          {s.groupName || 'שיעור'}
+                        </div>
+                        <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
+                          {s.blocks.length} בלוקים •{' '}
+                          {formatDurationMMSS(getSessionTotalDurationSec(s))}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: '#334155',
+                          background: '#f1f5f9',
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {AUDIENCE_LABELS[s.trainingAttributes.audience]}
+                      </span>
+                    </div>
+
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreview({ kind: 'session', session: s })}
+                        style={{
+                          flex: 1,
+                          minHeight: 38,
+                          borderRadius: 10,
+                          border: 'none',
+                          background: '#0f172a',
+                          color: '#fff',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        צפה
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openSessionEditor(s)}
+                        style={{
+                          flex: 1,
+                          minHeight: 38,
+                          borderRadius: 10,
+                          border: '1px solid #cbd5e1',
+                          background: '#fff',
+                          color: '#0f172a',
+                          fontWeight: 600,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ערוך
+                      </button>
+                      {isConfirming ? (
+                        <button
+                          type="button"
+                          onClick={() => deleteSession(s.id)}
+                          style={{
+                            minHeight: 38,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            border: 'none',
+                            background: '#b91c1c',
+                            color: '#fff',
+                            fontWeight: 700,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          אשר מחיקה
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(s.id)}
+                          aria-label="מחק שיעור"
+                          style={{
+                            minHeight: 38,
+                            padding: '0 10px',
+                            borderRadius: 10,
+                            border: '1px solid #fecaca',
+                            background: '#fef2f2',
+                            color: '#b91c1c',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          מחק
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        ) : (
+          <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {filteredBlocks.length === 0 ? (
+              <div
+                style={{
+                  background: '#fff',
+                  borderRadius: 14,
+                  padding: 20,
+                  textAlign: 'center',
+                  color: '#64748b',
+                }}
+              >
+                לא נמצאו בלוקים תואמים.
+              </div>
+            ) : (
+              filteredBlocks.map((b) => {
+                const isConfirming = confirmDeleteId === b.id;
+                return (
+                  <div
+                    key={b.id}
+                    onClick={() => setPreview({ kind: 'block', block: b })}
+                    style={{
+                      background: '#fff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 14,
+                      padding: 14,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                      cursor: 'pointer',
+                      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '1rem' }}>
+                        {CATEGORY_LABELS[b.category]}
+                      </div>
+                      <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: 2 }}>
+                        {b.sets.length} סטים • {formatDurationMMSS(getBlockDurationSec(b))}
+                      </div>
+                    </div>
+
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreview({ kind: 'block', block: b })}
+                        style={{
+                          flex: 1,
+                          minHeight: 38,
+                          borderRadius: 10,
+                          border: 'none',
+                          background: '#0f172a',
+                          color: '#fff',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        צפה
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openBlockEditor(b)}
+                        style={{
+                          flex: 1,
+                          minHeight: 38,
+                          borderRadius: 10,
+                          border: '1px solid #cbd5e1',
+                          background: '#fff',
+                          color: '#0f172a',
+                          fontWeight: 600,
+                          fontSize: '0.88rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        ערוך
+                      </button>
+                      {isConfirming ? (
+                        <button
+                          type="button"
+                          onClick={() => deleteBlock(b.id)}
+                          style={{
+                            minHeight: 38,
+                            padding: '0 12px',
+                            borderRadius: 10,
+                            border: 'none',
+                            background: '#b91c1c',
+                            color: '#fff',
+                            fontWeight: 700,
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          אשר מחיקה
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(b.id)}
+                          aria-label="מחק בלוק"
+                          style={{
+                            minHeight: 38,
+                            padding: '0 10px',
+                            borderRadius: 10,
+                            border: '1px solid #fecaca',
+                            background: '#fef2f2',
+                            color: '#b91c1c',
+                            fontSize: '0.84rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          מחק
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        )}
+      </div>
+
+      {preview && (
+        <div
+          onClick={() => setPreview(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+            padding: '12px 12px calc(12px + env(safe-area-inset-bottom))',
+            zIndex: 50,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: 640,
+              maxHeight: '86dvh',
+              overflowY: 'auto',
+              WebkitOverflowScrolling: 'touch',
+              touchAction: 'pan-y',
+              background: '#fff',
+              borderRadius: 18,
+              padding: 18,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: '1.1rem' }}>
+                {preview.kind === 'session'
+                  ? preview.session.groupName || 'שיעור'
+                  : `בלוק • ${CATEGORY_LABELS[preview.block.category]}`}
+              </h3>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {preview.kind === 'session' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const s = preview.session;
+                      setPreview(null);
+                      setRemoteSession(s);
+                    }}
+                    style={{
+                      minHeight: 38,
+                      padding: '6px 14px',
+                      borderRadius: 9,
+                      border: 'none',
+                      background: '#16a34a',
+                      color: '#fff',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    שלט מאמן
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    preview.kind === 'session'
+                      ? openSessionEditor(preview.session)
+                      : openBlockEditor(preview.block)
+                  }
+                  style={{
+                    minHeight: 38,
+                    padding: '6px 14px',
+                    borderRadius: 9,
+                    border: 'none',
+                    background: '#0f172a',
+                    color: '#fff',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ערוך
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreview(null)}
+                  style={{
+                    minHeight: 38,
+                    padding: '6px 12px',
+                    borderRadius: 9,
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                    cursor: 'pointer',
+                  }}
+                >
+                  סגור
+                </button>
+              </div>
+            </div>
+
+            {preview.kind === 'session' ? (
+              <>
+                <div style={{ fontSize: '0.85rem', color: '#475569' }}>
+                  {AUDIENCE_LABELS[preview.session.trainingAttributes.audience]} •{' '}
+                  {LEVEL_LABELS[preview.session.trainingAttributes.level]} •{' '}
+                  {formatDurationMMSS(getSessionTotalDurationSec(preview.session))}
+                </div>
+                <CategoryRatioBar blocks={preview.session.blocks} />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {preview.session.blocks.map((item, idx) => (
+                    <div
+                      key={item.itemId}
+                      style={{
+                        border: '1px solid #e2e8f0',
+                        borderRadius: 12,
+                        padding: 12,
+                      }}
+                    >
+                      <div style={{ fontWeight: 700 }}>
+                        {idx + 1}. {CATEGORY_LABELS[item.block.category]} •{' '}
+                        {formatDurationMMSS(getBlockDurationSec(item.block))}
+                      </div>
+                      {item.block.sets.map((s, sIdx) => (
+                        <div
+                          key={s.id}
+                          style={{ fontSize: '0.82rem', color: '#475569', marginTop: 4 }}
+                        >
+                          סט {sIdx + 1} ({s.rounds}×{s.workSec}/{s.restBetweenExercisesSec}ש׳):{' '}
+                          {s.exercises.length
+                            ? s.exercises
+                                .map((e) => exerciseNameMap.get(e.exerciseId) || e.exerciseId)
+                                .join(', ')
+                            : 'ללא תרגילים'}
+                        </div>
+                      ))}
+                      {idx < preview.session.blocks.length - 1 &&
+                        (item.breakAfterSec || 0) > 0 && (
+                          <div
+                            style={{ fontSize: '0.78rem', color: '#2563eb', marginTop: 6 }}
+                          >
+                            הפסקה אחרי הבלוק: {item.breakAfterSec} שניות
+                          </div>
+                        )}
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: '0.85rem', color: '#475569' }}>
+                  {preview.block.sets.length} סטים •{' '}
+                  {formatDurationMMSS(getBlockDurationSec(preview.block))}
+                </div>
+                {preview.block.sets.map((s, sIdx) => (
+                  <div
+                    key={s.id}
+                    style={{
+                      border: '1px solid #e2e8f0',
+                      borderRadius: 12,
+                      padding: 12,
+                    }}
+                  >
+                    <div style={{ fontWeight: 700 }}>
+                      סט {sIdx + 1} — {s.rounds} סבבים • {s.workSec}ש׳ עבודה /{' '}
+                      {s.restBetweenExercisesSec}ש׳ מנוחה
+                    </div>
+                    <div style={{ fontSize: '0.84rem', color: '#334155', marginTop: 4 }}>
+                      {s.exercises.length
+                        ? s.exercises
+                            .map(
+                              (e, i) =>
+                                `${i + 1}. ${exerciseNameMap.get(e.exerciseId) || e.exerciseId}`
+                            )
+                            .join(' · ')
+                        : 'ללא תרגילים'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
